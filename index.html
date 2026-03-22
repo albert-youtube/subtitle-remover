@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SubClear — AI Subtitle Remover</title>
+  <meta name="description" content="Remove burned-in subtitles from any video using OpenCV inpainting. Free, private, runs locally." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<header>
+  <div class="logo-badge">
+    <div class="dot"></div>
+    <span id="server-badge">Connecting...</span>
+  </div>
+  <h1>SubClear</h1>
+  <p>AI-powered subtitle removal — <strong>LaMa neural inpainting</strong>, frame-by-frame, no quality loss.</p>
+</header>
+
+<div class="container">
+
+  <!-- ── UPLOAD ── -->
+  <div class="card">
+    <div class="dropzone" id="dropzone" role="button" tabindex="0">
+      <div class="drop-icon">🎬</div>
+      <div class="drop-title">Drop your video here</div>
+      <div class="drop-subtitle">or click to browse files</div>
+      <div class="drop-formats">
+        <span class="format-tag">MP4</span>
+        <span class="format-tag">MKV</span>
+        <span class="format-tag">AVI</span>
+        <span class="format-tag">MOV</span>
+        <span class="format-tag">WEBM</span>
+        <span class="format-tag">TS</span>
+      </div>
+    </div>
+    <input type="file" id="file-input" accept="video/*,.mkv,.avi,.ts,.flv" style="display:none" />
+
+    <div class="file-info-bar" id="file-info-bar" style="display:none;">
+      <div class="file-thumb">📹</div>
+      <div class="file-meta">
+        <div class="file-name" id="file-name">—</div>
+        <div class="file-size" id="file-size">—</div>
+      </div>
+      <button class="btn-secondary" onclick="document.getElementById('file-input').click()">Change</button>
+    </div>
+  </div>
+
+  <!-- ── VIDEO PREVIEW + REGION DRAWING ── -->
+  <div class="card" id="video-preview-section" style="display:none;">
+    <div class="section-label">Video Preview — Draw Subtitle Regions</div>
+    <div class="preview-wrapper">
+      <video id="preview-video" controls muted playsinline preload="metadata"></video>
+      <canvas class="video-overlay-canvas" id="overlay-canvas"></canvas>
+      <div class="region-hint" id="region-hint" style="display:none;">
+        ⬛ Draw a rectangle over the subtitles.
+      </div>
+    </div>
+    
+    <!-- Brush & Timeline Tools -->
+    <div id="video-tools" style="display:none; flex-direction:column; gap:16px; margin-top:16px; background:rgba(255,255,255,0.02); padding:16px; border-radius:12px; border:1px solid var(--glass-border);">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <span style="font-size:12px; color:var(--text-secondary);">Draw a rectangle over the subtitles to mask them.</span>
+        <button class="btn-secondary" id="btn-clear-mask" style="padding:8px 16px;">🗑 Clear Rectangles</button>
+      </div>
+      
+      <div class="timeline-container">
+        <div style="display:flex; justify-content:space-between; margin-bottom:6px;">
+          <label style="font-size:12px; color:var(--text-secondary); font-weight:600;">Video Timeline</label>
+          <span id="time-display" style="font-size:12px; color:var(--text-muted);">0:00 / 0:00</span>
+        </div>
+        <input type="range" id="video-timeline" min="0" max="100" value="0" step="0.1" style="width:100%; height:24px;" />
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MODE SELECTOR ── -->
+  <div class="card">
+    <div class="section-label">Subtitle Type</div>
+    <div class="mode-grid">
+      <div class="mode-card active" data-mode="auto">
+        <div class="mode-icon">🤖</div>
+        <div class="mode-name">Auto</div>
+        <div class="mode-desc">Soft if no region drawn, Hard if region is drawn.</div>
+      </div>
+      <div class="mode-card" data-mode="soft">
+        <div class="mode-icon">📄</div>
+        <div class="mode-name">Soft Subtitles</div>
+        <div class="mode-desc">Strip embedded SRT/ASS tracks. <strong>Lossless</strong> stream copy.</div>
+      </div>
+      <div class="mode-card" data-mode="hard">
+        <div class="mode-icon">🔥</div>
+        <div class="mode-name">Hard-coded</div>
+        <div class="mode-desc">Draw region above → OpenCV inpainting removes subtitles frame-by-frame.</div>
+      </div>
+    </div>
+
+    <!-- Hard-coded options -->
+    <div id="hardcode-options" style="display:none;">
+      <div class="sep"></div>
+      <div class="section-label">Inpainting Algorithm</div>
+
+      <div class="algo-grid">
+        <div class="algo-card lama-card active" data-method="lama" id="algo-lama">
+          <div class="algo-icon">🤖</div>
+          <div class="algo-name">LaMa <span class="ai-badge" id="lama-badge">AI</span></div>
+          <div class="algo-desc">Neural network inpainting. <strong>Best quality</strong> — context-aware, removes even complex backgrounds.</div>
+        </div>
+        <div class="algo-card" data-method="multipass">
+          <div class="algo-icon">⭐</div>
+          <div class="algo-name">Multi-pass</div>
+          <div class="algo-desc">NS + Telea combined. Best quality for complex backgrounds.</div>
+        </div>
+        <div class="algo-card" data-method="telea">
+          <div class="algo-icon">⚡</div>
+          <div class="algo-name">Telea (Fast)</div>
+          <div class="algo-desc">Fast Marching Method. Great for gradients and smooth areas.</div>
+        </div>
+        <div class="algo-card" data-method="ns">
+          <div class="algo-icon">🌊</div>
+          <div class="algo-name">Navier-Stokes</div>
+          <div class="algo-desc">Fluid-dynamics propagation. Best for uniform backgrounds.</div>
+        </div>
+      </div>
+      <input type="hidden" id="inpaint-method" value="lama" />
+
+      <div class="sep"></div>
+      <div class="options-row">
+        <div class="option-group">
+          <label for="inpaint-radius">Inpaint Radius: <span id="radius-value">7</span>px</label>
+          <input type="range" id="inpaint-radius" min="2" max="20" value="7" step="1"
+                 oninput="document.getElementById('radius-value').textContent=this.value" />
+          <span style="font-size:11px; color:var(--text-muted);">Larger = smoother but slower</span>
+        </div>
+        <div class="option-group">
+          <label for="quality-crf" style="white-space:nowrap;">Quality (CRF): <span id="crf-value">14</span></label>
+          <input type="range" id="quality-crf" min="0" max="51" value="14" step="1"
+                 oninput="document.getElementById('crf-value').textContent=this.value" />
+          <span style="font-size:11px; color:var(--text-muted);">0=lossless · 14=max quality · 51=small</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── ACTION BUTTONS ── -->
+  <div class="action-row">
+    <button class="btn-preview" id="btn-preview" disabled>🔍 Preview 5s</button>
+    <button class="btn-process" id="btn-process" disabled>✨ Remove Subtitles</button>
+  </div>
+
+  <!-- ── PROGRESS ── -->
+  <div class="card" id="progress-section" style="display:none;">
+    <div class="progress-header">
+      <span class="progress-label" id="progress-label">Processing…</span>
+      <span class="progress-pct" id="progress-pct">0%</span>
+    </div>
+    <div class="progress-bar-track">
+      <div class="progress-bar-fill" id="progress-fill"></div>
+    </div>
+    
+    <div id="live-preview-container" style="display:none; margin-bottom:16px;">
+      <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+        <span class="spinner" style="width:12px; height:12px; border-width:2px;"></span>
+        <div class="section-label" style="margin:0; color:var(--accent-secondary);">Live AI Visualizer</div>
+      </div>
+      <div style="border-radius:var(--radius-md); overflow:hidden; border:1px solid rgba(168,85,247,0.3); background:#000; box-shadow:0 0 20px rgba(124,58,237,0.15);">
+        <img id="live-preview-img" style="width:100%; display:block; object-fit:contain; max-height:300px; opacity:0; transition:opacity 0.3s;" />
+      </div>
+    </div>
+
+    <button class="btn-secondary" id="btn-cancel" style="width:100%; border-color:var(--accent-red); color:var(--accent-red); margin-bottom:16px; display:none;">🛑 Stop Processing</button>
+
+    <div class="section-label" style="margin-bottom:8px;">Server Log</div>
+    <div class="log-box" id="log-box"></div>
+  </div>
+
+  <!-- ── RESULT ── -->
+  <div class="card" id="result-section" style="display:none;">
+    <div class="result-header">
+      <div class="result-icon">✅</div>
+      <div>
+        <div class="result-title">Done!</div>
+        <div class="result-subtitle">Your processed video is ready.</div>
+      </div>
+    </div>
+
+    <div class="result-stats">
+      <div class="stat-card"><div class="stat-value" id="result-time">—</div><div class="stat-label">Time</div></div>
+      <div class="stat-card"><div class="stat-value" id="result-size-before">—</div><div class="stat-label">Original</div></div>
+      <div class="stat-card"><div class="stat-value" id="result-size-after">—</div><div class="stat-label">Output</div></div>
+    </div>
+
+    <!-- Inline video -->
+    <div id="result-video-container" style="display:none; margin-bottom:20px;">
+      <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+        <div class="section-label" style="margin:0;">Output Preview</div>
+        <span id="result-badge" style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;color:white;"></span>
+      </div>
+      <div class="preview-wrapper">
+        <video id="result-video" controls playsinline style="width:100%;height:100%;object-fit:contain;"></video>
+      </div>
+    </div>
+
+    <button class="btn-download" id="btn-download">⬇️ Download Video</button>
+    <button class="btn-secondary" id="btn-reset" style="width:100%;text-align:center;margin-top:10px;">↩ Process Another Video</button>
+  </div>
+
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+  // Algorithm card selection
+  document.querySelectorAll('.algo-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.algo-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      document.getElementById('inpaint-method').value = card.dataset.method;
+    });
+  });
+</script>
+<script src="app.js"></script>
+</body>
+</html>
